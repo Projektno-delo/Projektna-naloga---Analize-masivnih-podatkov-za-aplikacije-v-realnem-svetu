@@ -24,9 +24,10 @@ for relative in Path(sys.argv[1]).read_text().splitlines():
         continue
 
     low_light, _ = is_low_light(image, 85)
-    augmentations = build_augmentations(image, low_light=low_light)
-    for name, augmented in augmentations:
+    count = 0
+    for name, augmented in build_augmentations(image, low_light=low_light):
         write_image(OUTPUT_DIR / Path(relative).parent / f"{safe_stem(source)}__{name}.jpg", augmented)
-    results.append(f"{relative}\t{len(augmentations)}\n")
+        count += 1
+    results.append(f"{relative}\t{count}\n")
 
 Path(sys.argv[2]).write_text("".join(results))

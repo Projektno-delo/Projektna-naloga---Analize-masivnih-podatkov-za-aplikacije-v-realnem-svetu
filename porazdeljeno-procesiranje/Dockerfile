@@ -2,16 +2,24 @@ FROM python:3.11-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        g++ openmpi-bin libopenmpi-dev libgl1 libglib2.0-0 \
+        g++ openmpi-bin libopenmpi-dev openssh-client openssh-server libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY osnove-racunalniskega-vida/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
-WORKDIR /app
-COPY porazdeljeno-procesiranje/augment_mpi.cpp porazdeljeno-procesiranje/augment_chunk.py ./
-RUN mpicxx -std=c++17 -O2 -Wall -o augment_mpi augment_mpi.cpp
+# SSH brez gesla med vozlisci. Vsa vozlisca uporabljajo isto sliko, torej isti kljuc.
+# Samo za lokalni razvoj: te slike ne objavljaj.
+RUN mkdir -p /run/sshd /root/.ssh \
+    && ssh-keygen -q -t ed25519 -N "" -f /root/.ssh/id_ed25519 \
+    && cp /root/.ssh/id_ed25519.pub /root/.ssh/authorized_keys \
+    && printf 'Host *\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n  LogLevel ERROR\n' >> /etc/ssh/ssh_config
+
+COPY osnove-racunalniskega-vida/augment_images.py /orv/
+COPY porazdeljeno-procesiranje/augment_mpi.cpp porazdeljeno-procesiranje/augment_chunk.py /app/
+RUN mpicxx -std=c++17 -O2 -Wall -o /app/augment_mpi /app/augment_mpi.cpp
 
 # mpirun privzeto noce teci kot root
 ENV OMPI_ALLOW_RUN_AS_ROOT=1
 ENV OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1
+WORKDIR /app

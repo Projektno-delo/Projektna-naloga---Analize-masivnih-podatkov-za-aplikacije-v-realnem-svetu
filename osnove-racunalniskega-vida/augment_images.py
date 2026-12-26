@@ -69,9 +69,12 @@ def gaussian_blur(image):
 
 
 def add_noise(image, sigma=12):
-    noise = np.random.normal(0, sigma, image.shape).astype(np.float32)
-    noisy = image.astype(np.float32) + noise
-    return np.clip(noisy, 0, 255).astype(np.uint8)
+    # Racunanje na mestu v float32, da velike slike ne porabijo vsega pomnilnika.
+    noisy = np.random.default_rng().standard_normal(image.shape, dtype=np.float32)
+    noisy *= sigma
+    noisy += image
+    np.clip(noisy, 0, 255, out=noisy)
+    return noisy.astype(np.uint8)
 
 
 def crop_zoom(image, zoom=0.9):
@@ -121,29 +124,22 @@ def inverse_contrast(image):
 
 
 def build_augmentations(image, low_light=False):
-    augmentations = [
-        ("rot_m8", rotate_image(image, -8)),
-        ("rot_p8", rotate_image(image, 8)),
-        ("bright_down", adjust_brightness(image, alpha=0.82, beta=-8)),
-        ("bright_up", adjust_brightness(image, alpha=1.18, beta=18)),
-        ("flip", horizontal_flip(image)),
-        ("blur", gaussian_blur(image)),
-        ("noise", add_noise(image)),
-        ("zoom", crop_zoom(image, zoom=0.9)),
-    ]
+    # Generator: augmentirane slike nastajajo ena za drugo, zato niso vse hkrati v pomnilniku.
+    yield "rot_m8", rotate_image(image, -8)
+    yield "rot_p8", rotate_image(image, 8)
+    yield "bright_down", adjust_brightness(image, alpha=0.82, beta=-8)
+    yield "bright_up", adjust_brightness(image, alpha=1.18, beta=18)
+    yield "flip", horizontal_flip(image)
+    yield "blur", gaussian_blur(image)
+    yield "noise", add_noise(image)
+    yield "zoom", crop_zoom(image, zoom=0.9)
 
     if low_light:
         gamma = gamma_lighten(image)
-        clahe = clahe_lab(image)
-        inverse = inverse_contrast(image)
-        augmentations.extend([
-            ("lowlight_gamma", gamma),
-            ("lowlight_clahe", clahe),
-            ("lowlight_inverse", inverse),
-            ("lowlight_gamma_clahe", clahe_lab(gamma)),
-        ])
-
-    return augmentations
+        yield "lowlight_gamma", gamma
+        yield "lowlight_clahe", clahe_lab(image)
+        yield "lowlight_inverse", inverse_contrast(image)
+        yield "lowlight_gamma_clahe", clahe_lab(gamma)
 
 
 def augment_dataset(input_dir, output_dir, low_light_threshold=85, limit=0):

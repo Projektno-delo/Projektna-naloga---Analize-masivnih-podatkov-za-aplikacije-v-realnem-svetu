@@ -1,10 +1,38 @@
+# Gruca na enem racunalniku: master in trije delavci, povezani s SSH.
+
+x-worker: &worker
+  image: hribovc-mpi
+  pull_policy: never          # sliko zgradi storitev master
+  command: /usr/sbin/sshd -D -e
+  healthcheck:
+    test: ["CMD", "bash", "-c", "</dev/tcp/localhost/22"]
+    interval: 2s
+    retries: 15
+
 services:
-  mpi:
+  master:
+    image: hribovc-mpi
     build:
       context: ..
       dockerfile: porazdeljeno-procesiranje/Dockerfile
+    hostname: master
+    command: sleep infinity
+    init: true
+    # Samo master ima slike; delavci jih dobijo prek MPI.
     volumes:
-      - ../osnove-racunalniskega-vida:/orv:ro
       - ../osnove-racunalniskega-vida/data/test_images:/data/test_images:ro
       - ../osnove-racunalniskega-vida/data/augmented_mpi:/data/augmented_mpi
-    command: mpirun --oversubscribe -np 2 /app/augment_mpi
+    depends_on:
+      worker1: { condition: service_healthy }
+      worker2: { condition: service_healthy }
+      worker3: { condition: service_healthy }
+
+  worker1:
+    <<: *worker
+    hostname: worker1
+  worker2:
+    <<: *worker
+    hostname: worker2
+  worker3:
+    <<: *worker
+    hostname: worker3
