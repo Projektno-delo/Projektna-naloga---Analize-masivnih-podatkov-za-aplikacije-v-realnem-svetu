@@ -1,0 +1,10 @@
+services:
+  mpi:
+    build:
+      context: ..
+      dockerfile: porazdeljeno-procesiranje/Dockerfile
+    volumes:
+      - ../osnove-racunalniskega-vida:/orv:ro
+      - ../osnove-racunalniskega-vida/data/test_images:/data/test_images:ro
+      - ../osnove-racunalniskega-vida/data/augmented_mpi:/data/augmented_mpi
+    command: mpirun --oversubscribe -np 2 /app/augment_mpi
