@@ -3,7 +3,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import './Auth.css'
 import heroImg from '../assets/hero.jpg'
 
-const preferredFaceProfiles = ['ziga', 'anze', 'anja']
+const preferredFaceProfiles = ['ziga', 'anze', 'anja', 'andraz']
 const defaultCameraMode = import.meta.env.VITE_ORV_DEFAULT_CAMERA_MODE === 'phone' ? 'phone' : 'pc'
 const getApiBaseUrl = () => {
   const configuredUrl = import.meta.env.VITE_API_BASE_URL

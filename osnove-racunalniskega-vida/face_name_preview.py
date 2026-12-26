@@ -24,7 +24,7 @@ LOGIN_WINDOW = "Hribovc ORV face login"
 MIN_EFFECTIVE_THRESHOLD = 0.58
 LOW_LIGHT_MEAN_THRESHOLD = 75.0
 LOGIN_RESULT_HOLD_SECONDS = 3.0
-ACTIVE_FACE_USERS = ("ziga", "anze", "anja")
+ACTIVE_FACE_USERS = ("ziga", "anze", "anja", "andraz")
 
 face_cascade = cv2.CascadeClassifier(
     cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
