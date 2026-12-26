@@ -22,6 +22,8 @@ services:
     volumes:
       - ../osnove-racunalniskega-vida/data/test_images:/data/test_images:ro
       - ../osnove-racunalniskega-vida/data/augmented_mpi:/data/augmented_mpi
+      - ../osnove-racunalniskega-vida/data/users:/data/users:ro
+      - ../osnove-racunalniskega-vida/model_mpi:/data/model_mpi
     depends_on:
       worker1: { condition: service_healthy }
       worker2: { condition: service_healthy }

@@ -16,3 +16,5 @@ data/augmented_mpi/
 **/.pytest_cache/
 
 data/augmented_mpi/
+
+model_mpi/
