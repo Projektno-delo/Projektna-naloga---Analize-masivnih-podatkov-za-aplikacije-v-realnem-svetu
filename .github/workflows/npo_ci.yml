@@ -15,13 +15,9 @@ env:
 jobs:
   test:
     name: Test NPO Mobile App
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: ubuntu-latest
 
     steps:
-      - name: Omogoci dolge poti v Gitu
-        shell: powershell
-        run: git config --global core.longpaths true
-
       - name: Prenesi kodo
         uses: actions/checkout@v4
 
@@ -39,15 +35,16 @@ jobs:
       - name: Preveri ESLint
         working-directory: ${{ env.APP_DIR }}
         run: npm run lint
+
       - name: Preveri TypeScript
         working-directory: ${{ env.APP_DIR }}
         run: npx tsc --noEmit
 
   dockerhub:
     name: Build and push Docker image
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: ubuntu-latest
     needs: test
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
 
     steps:
       - name: Prenesi kodo
@@ -58,18 +55,12 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME_ANJA }}
           password: ${{ secrets.DOCKERHUB_TOKEN_ANJA }}
-          
+
       - name: Preveri Docker engine
-        shell: powershell
-        run: docker info
+        run: docker info >/dev/null
 
       - name: Zgradi Docker sliko
-        shell: powershell
-        run: |
-          $app = Join-Path $env:GITHUB_WORKSPACE "namenska-programska-oprema/mobilna-app"
-          docker build -t anja21docker/npo-mobile-app:latest $app
+        run: docker build -t anja21docker/npo-mobile-app:latest "$APP_DIR"
 
       - name: Objavi Docker sliko
-        shell: powershell
-        run: |
-          docker push anja21docker/npo-mobile-app:latest
+        run: docker push anja21docker/npo-mobile-app:latest
