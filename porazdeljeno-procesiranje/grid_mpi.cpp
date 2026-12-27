@@ -24,6 +24,13 @@ static void fail(const std::string& message) {
     MPI_Abort(MPI_COMM_WORLD, 1);
 }
 
+// Izpis v dnevnik vsebnika na racunalniku, kjer proces tece (docker compose logs),
+// da se tudi na drugem racunalniku vidi, kaj dela.
+static void log_local(const std::string& message) {
+    std::ofstream log("/proc/1/fd/2", std::ios::app);
+    if (log) log << message << std::endl;
+}
+
 static void send_bytes(const std::string& bytes, int dest, int tag) {
     MPI_Send(bytes.data(), static_cast<int>(bytes.size()), MPI_CHAR, dest, tag, MPI_COMM_WORLD);
 }
@@ -93,6 +100,8 @@ int main(int argc, char** argv) {
     if (rank != 0) write_file(train, data);
 
     // 3. procesiranje: proces 'rank', nit 't' dobi vsako (size * threads)-to nalogo
+    const std::string me = "[" + std::string(host, host_length) + "] rank " + std::to_string(rank) + ": ";
+    log_local(me + "iskanje SVM, zacenjam");
     const double work_start = MPI_Wtime();
     std::vector<int> status(threads, 0);
     #pragma omp parallel for num_threads(threads) schedule(static, 1)
@@ -113,6 +122,10 @@ int main(int argc, char** argv) {
     info << "  rank " << rank << " (" << std::string(host, host_length) << "): " << tasks
          << " nalog, niti: " << threads << ", " << std::fixed << std::setprecision(1)
          << MPI_Wtime() - work_start << " s";
+    std::ostringstream done;
+    done << me << "iskanje SVM koncano, nalog: " << tasks << ", " << std::fixed << std::setprecision(1)
+         << MPI_Wtime() - work_start << " s";
+    log_local(done.str());
 
     // 4. zbiranje
     if (rank != 0) {

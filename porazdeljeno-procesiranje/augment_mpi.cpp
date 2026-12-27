@@ -32,6 +32,19 @@ static void fail(const std::string& message) {
     MPI_Abort(MPI_COMM_WORLD, 1);
 }
 
+// Izpis v dnevnik vsebnika na racunalniku, kjer proces tece (docker compose logs),
+// da se tudi na drugem racunalniku vidi, kaj dela.
+static void log_local(const std::string& message) {
+    std::ofstream log("/proc/1/fd/2", std::ios::app);
+    if (log) log << message << std::endl;
+}
+
+static std::string seconds_text(double seconds) {
+    std::ostringstream text;
+    text << std::fixed << std::setprecision(1) << seconds << " s";
+    return text.str();
+}
+
 static void send_bytes(const std::string& bytes, int dest, int tag) {
     MPI_Send(bytes.data(), static_cast<int>(bytes.size()), MPI_CHAR, dest, tag, MPI_COMM_WORLD);
 }
@@ -94,9 +107,10 @@ static std::vector<std::string> list_images(const fs::path& input) {
     return images;
 }
 
-// Prejete slike shrani v zacasno mapo, jih obdela z obstojeco Python kodo
-// in vrne ustvarjene slike.
-static std::vector<File> process_chunk(const std::vector<File>& images) {
+// Prejete slike shrani v zacasno mapo in jih obdela z obstojeco Python kodo.
+// Ustvarjene slike ostanejo na disku (vrnjena mapa/out): ce bi jih imeli v pomnilniku,
+// ga pri vecjem naboru masterju zmanjka (nekaj GB).
+static fs::path process_chunk(const std::vector<File>& images) {
     char pattern[] = "/tmp/augment_XXXXXX";
     if (!mkdtemp(pattern)) fail("zacasne mape ni mogoce ustvariti");
     const fs::path work = pattern, in = work / "in", out = work / "out";
@@ -114,14 +128,40 @@ static std::vector<File> process_chunk(const std::vector<File>& images) {
                                 " " + (work / "result.txt").string();
     if (std::system(command.c_str()) != 0) fail("Python obdelava ni uspela");
 
-    std::vector<File> results;
-    for (const auto& entry : fs::recursive_directory_iterator(out)) {
-        if (entry.is_regular_file()) {
-            results.push_back({fs::relative(entry.path(), out).string(), read_file(entry.path())});
-        }
+    fs::remove_all(in);
+    return work;
+}
+
+// Relativne poti vseh datotek v mapi.
+static std::vector<std::string> list_files(const fs::path& folder) {
+    std::vector<std::string> names;
+    for (const auto& entry : fs::recursive_directory_iterator(folder)) {
+        if (entry.is_regular_file()) names.push_back(fs::relative(entry.path(), folder).string());
     }
-    fs::remove_all(work);
-    return results;
+    return names;
+}
+
+// Poslje ustvarjene slike z diska, eno po eno (enako zaporedje sporocil kot send_files).
+static void send_results(const fs::path& folder, const std::vector<std::string>& names, int dest) {
+    const int count = static_cast<int>(names.size());
+    MPI_Send(&count, 1, MPI_INT, dest, TAG_COUNT, MPI_COMM_WORLD);
+    for (const auto& name : names) {
+        send_bytes(name, dest, TAG_NAME);
+        send_bytes(read_file(folder / name), dest, TAG_DATA);
+    }
+}
+
+// Prejme slike in vsako takoj shrani. Vrne njihovo stevilo.
+static int receive_results(int source, const fs::path& output, double& received_mb) {
+    int count = 0;
+    MPI_Recv(&count, 1, MPI_INT, source, TAG_COUNT, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    for (int i = 0; i < count; ++i) {
+        const std::string name = recv_bytes(source, TAG_NAME);
+        const std::string data = recv_bytes(source, TAG_DATA);
+        write_file(output / name, data);
+        received_mb += data.size() / 1e6;
+    }
+    return count;
 }
 
 static double megabytes(const std::vector<File>& files) {
@@ -170,35 +210,44 @@ int main(int argc, char** argv) {
     }
 
     // 3. procesiranje (tudi rank 0 obdela svoj kos)
+    const std::string me = "[" + std::string(host, host_length) + "] rank " + std::to_string(rank) + ": ";
+    log_local(me + "augmentacija, zacenjam, slik: " + std::to_string(my_images.size()));
     const double work_start = MPI_Wtime();
-    std::vector<File> results = process_chunk(my_images);
+    const fs::path work = process_chunk(my_images);
+    const std::vector<std::string> results = list_files(work / "out");
 
     std::ostringstream info;
     info << "  rank " << rank << " (" << std::string(host, host_length) << "): "
          << my_images.size() << " slik -> " << results.size() << " ustvarjenih, "
          << std::fixed << std::setprecision(1) << MPI_Wtime() - work_start << " s";
+    log_local(me + "augmentacija koncana, slik: " + std::to_string(my_images.size()) +
+              " -> ustvarjenih: " + std::to_string(results.size()) + ", " + seconds_text(MPI_Wtime() - work_start));
 
     // 4. zbiranje
     if (rank != 0) {
-        send_files(results, 0);
+        send_results(work / "out", results, 0);
         send_bytes(info.str(), 0, TAG_INFO);
+        fs::remove_all(work);
     } else {
         std::vector<std::string> report = {info.str()};
+        size_t generated = results.size();
+        for (const auto& name : results) {
+            fs::create_directories((output / name).parent_path());
+            fs::copy_file(work / "out" / name, output / name, fs::copy_options::overwrite_existing);
+        }
+        fs::remove_all(work);
         for (int worker = 1; worker < size; ++worker) {
-            std::vector<File> received = recv_files(worker);
-            received_mb += megabytes(received);
-            results.insert(results.end(), received.begin(), received.end());
+            generated += receive_results(worker, output, received_mb);
             report.push_back(recv_bytes(worker, TAG_INFO));
         }
-        for (const auto& file : results) write_file(output / file.name, file.data);
 
         // 5. prikaz
         std::cout << "Procesov: " << size << "\n";
         for (const auto& line : report) std::cout << line << "\n";
         std::cout << std::fixed << std::setprecision(1)
                   << "Izvorne slike: " << source_count
-                  << "\nUstvarjene slike: " << results.size()
-                  << "\nPo omrezju poslano / prejeto [MB]: " << sent_mb << " / " << received_mb
+                  << "\nUstvarjene slike: " << generated
+                  << "\nMed procesi poslano / prejeto [MB]: " << sent_mb << " / " << received_mb
                   << "\nSkupni cas [s]: " << MPI_Wtime() - start << std::endl;
     }
 

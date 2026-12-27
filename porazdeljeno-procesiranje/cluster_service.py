@@ -6,15 +6,22 @@
   GET  /report     zadnje porocilo iskanja hiperparametrov
 
 Opravila tecejo eno za drugim. Servis nima avtentikacije: dosegljiv naj bo samo backendu.
+
+Ce je nastavljen REMOTE_PC, servis do drugega racunalnika drzi SSH tunel in programe
+zaganja na obeh. Docker Desktop vsebnikov ne izpostavi v omrezje, MPI pa potrebuje
+neposredno povezavo, zato komunikacija tece po tunelu.
 """
 import base64
 import json
 import os
 import queue
 import re
+import signal
+import socket
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -28,6 +35,24 @@ USERS_DIR = Path(os.getenv("USERS_DIR", "/data/users"))
 MODEL_DIR = Path(os.getenv("MODEL_DIR", "/data/model_mpi"))
 APP_DIR = Path(__file__).resolve().parent
 
+REMOTE_PC = os.getenv("REMOTE_PC", "").strip()
+REMOTE_PORT = os.getenv("REMOTE_PORT", "2222")
+SLOTS = int(os.getenv("SLOTS") or 4)
+# Ta racunalnik mora biti v seznamu za mpirun naveden z imenom, ne z naslovom tunela:
+# Open MPI 5 iz Debiana naslova 10.8.0.1 ne prepozna kot svojega in opravilo se ne zazene.
+LOCAL_HOST = socket.gethostname()
+LOCAL_IP, PEER_IP = "10.8.0.1", "10.8.0.2"
+# Vecji paketi v tunelu so precej hitrejsi (privzetih 1500 da le nekaj deset MB/s),
+# pri vec kot priblizno 32000 pa SSH pakete zavrze.
+TUNNEL_MTU = 9000
+# MPI naj uporablja samo tunel: prva nastavitev za podatke, druga za zagon procesov.
+# Vmesnik mora biti naveden z imenom: pri omejitvi na podomrezje ga Open MPI ne najde,
+# ce ima drug vmesnik vec naslovov, in takrat uporabi vse.
+TUNNEL_ENV = {
+    "OMPI_MCA_btl_tcp_if_include": "tun0",
+    "PRTE_MCA_prte_if_include": "tun0",
+}
+
 MAX_BODY = 40 * 1024 * 1024
 MAX_IMAGES = 30
 MAX_SIDE = 1024
@@ -37,8 +62,60 @@ jobs = {}
 pending = queue.Queue()
 
 
-def run(job, command, env=None):
-    """Pozene program in njegov izpis sproti dodaja opravilu."""
+RANK_LINE = re.compile(r"^  rank \d+ \((.+?)\): (.+), ([\d.]+) s$", re.MULTILINE)
+
+
+def tunnel_bytes():
+    """(poslano, prejeto) v bajtih po tunelu od njegove vzpostavitve; None, ce tunela ni."""
+    statistics = Path("/sys/class/net/tun0/statistics")
+    try:
+        return tuple(int((statistics / name).read_text()) for name in ("tx_bytes", "rx_bytes"))
+    except OSError:
+        return None
+
+
+def per_computer(output):
+    """Iz vrstic 'rank ...' v izpisu programa sestavi sestevek po racunalnikih."""
+    computers = {}
+    for host, work, seconds in RANK_LINE.findall(output):
+        entry = computers.setdefault(host, {"processes": 0, "slowest": 0.0, "images": 0, "generated": 0, "tasks": 0})
+        entry["processes"] += 1
+        entry["slowest"] = max(entry["slowest"], float(seconds))
+        if match := re.match(r"(\d+) slik -> (\d+) ustvarjenih", work):
+            entry["images"] += int(match[1])
+            entry["generated"] += int(match[2])
+        elif match := re.match(r"(\d+) nalog", work):
+            entry["tasks"] += int(match[1])
+    return computers
+
+
+def summary(output, before, after):
+    lines = []
+    for host, c in per_computer(output).items():
+        work = f"naloge: {c['tasks']}" if c["tasks"] else f"slike: {c['images']} -> {c['generated']} ustvarjenih"
+        lines.append(f"[POVZETEK] {host}: procesov: {c['processes']} | {work} | najpocasnejsi proces: {c['slowest']:.1f} s")
+    if before and after:
+        sent, received = ((end - start) / 1e6 for start, end in zip(before, after))
+        lines.append(f"[POVZETEK] po kablu: poslano {sent:.2f} MB, prejeto {received:.2f} MB")
+    return "".join(line + "\n" for line in lines)
+
+
+def kill_session(sid):
+    """Ubije mpirun in vse, kar je pognal (tudi procese v lastnih skupinah)."""
+    for entry in os.listdir("/proc"):
+        if entry.isdigit():
+            try:
+                if os.getsid(int(entry)) == sid:
+                    os.kill(int(entry), signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+
+
+def run(job, command, env=None, alive=None):
+    """Pozene program in njegov izpis sproti dodaja opravilu.
+
+    Ce alive() vrne False, program ustavi (MPI bi ob izgubljeni povezavi sicer cakal v nedogled).
+    """
     process = subprocess.Popen(
         command,
         stdout=subprocess.PIPE,
@@ -46,7 +123,16 @@ def run(job, command, env=None):
         text=True,
         errors="replace",
         env={**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONWARNINGS": "ignore::UserWarning", **(env or {})},
+        start_new_session=True,
     )
+    if alive:
+        def watch():
+            while process.poll() is None:
+                if not alive():
+                    kill_session(process.pid)
+                    return
+                time.sleep(1)
+        threading.Thread(target=watch, daemon=True).start()
     lines = []
     for line in process.stdout:
         lines.append(line.rstrip())
@@ -55,8 +141,72 @@ def run(job, command, env=None):
         raise RuntimeError(lines[-1] if lines else f"Program se je koncal s kodo {process.returncode}.")
 
 
-def mpirun(program):
-    return ["mpirun", "--bind-to", "none", "--host", HOSTS, str(APP_DIR / program)]
+tunnel_drops = 0  # kolikokrat je vzpostavljeni tunel padel
+
+
+def keep_tunnel():
+    """Drzi odprt SSH tunel (naprava tun0) do drugega racunalnika."""
+    global tunnel_drops
+    command = [
+        "ssh", "-p", REMOTE_PORT, "-w", "0:0",
+        "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=5",
+        "-o", "ServerAliveInterval=3", "-o", "ServerAliveCountMax=3",
+        "-o", "PermitLocalCommand=yes",
+        "-o", f"LocalCommand=ip addr add {LOCAL_IP}/24 dev %T && ip link set %T mtu {TUNNEL_MTU} up",
+        f"root@{REMOTE_PC}",
+        f"ip addr add {PEER_IP}/24 dev tun0 && ip link set tun0 mtu {TUNNEL_MTU} up && echo ok && {{ cat; python3 /app/stop_workers.py; }}",
+    ]
+    last_error = None
+    while True:
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True)
+        established = process.stdout.readline().strip() == "ok"
+        if established:
+            print(f"Tunel do drugega racunalnika ({REMOTE_PC}) je vzpostavljen.", flush=True)
+            last_error = None
+        error = process.stderr.read().strip()  # vrne se sele, ko ssh konca
+        process.wait()
+        if established:
+            tunnel_drops += 1
+        if error != last_error:
+            print(f"Tunel do {REMOTE_PC} ni vzpostavljen: {error}", flush=True)
+            last_error = error
+        time.sleep(3)
+
+
+def remote_ready():
+    if not Path("/sys/class/net/tun0").exists():
+        return False
+    check = ["ssh", "-o", "ConnectTimeout=3", "-o", "BatchMode=yes", f"root@{PEER_IP}", "true"]
+    try:
+        return subprocess.run(check, capture_output=True, timeout=8).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def mpirun(program, hosts):
+    return ["mpirun", "--bind-to", "none", "--host", hosts, str(APP_DIR / program)]
+
+
+def run_mpi(job, program, env=None):
+    env = env or {}
+    if REMOTE_PC:
+        if remote_ready():
+            drops = tunnel_drops
+            job["output"] += "[GRUCA] Racunam na dveh racunalnikih.\n"
+            start, before = len(job["output"]), tunnel_bytes()
+            try:
+                run(job, mpirun(program, f"{LOCAL_HOST}:{SLOTS},{PEER_IP}:{SLOTS}"), {**TUNNEL_ENV, **env},
+                    alive=lambda: tunnel_drops == drops)
+                job["output"] += summary(job["output"][start:], before, tunnel_bytes())
+                return
+            except RuntimeError:
+                if tunnel_drops == drops and remote_ready():
+                    raise  # povezava je v redu, napaka je v programu
+            job["output"] += "[GRUCA] Povezava z drugim racunalnikom se je prekinila, ponavljam samo na tem.\n"
+        else:
+            job["output"] += "[GRUCA] Drugi racunalnik ni dosegljiv, racunam samo na tem.\n"
+    run(job, mpirun(program, HOSTS), env)
 
 
 def read_report():
@@ -85,8 +235,8 @@ def enroll(job, profile, images):
         save_photos(images, root / "photos" / profile)
 
         job["step"] = "augmentacija"
-        run(job, mpirun("augment_mpi"),
-            {"INPUT_DIR": str(root / "photos"), "OUTPUT_DIR": str(root / "augmented")})
+        run_mpi(job, "augment_mpi",
+                {"INPUT_DIR": str(root / "photos"), "OUTPUT_DIR": str(root / "augmented")})
 
         job["step"] = "profil"
         run(job, ["python3", str(APP_DIR / "build_profile.py"), profile,
@@ -99,7 +249,7 @@ def train(job):
     if len(list(USERS_DIR.glob("*.npz"))) < 2:
         job["output"] += "Za ucenje modela sta potrebna vsaj dva profila, zato je ucenje preskoceno.\n"
         return
-    run(job, mpirun("grid_mpi"))
+    run_mpi(job, "grid_mpi")
     job["report"] = read_report()
 
 
@@ -165,5 +315,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=worker, daemon=True).start()
+    if REMOTE_PC:
+        threading.Thread(target=keep_tunnel, daemon=True).start()
     print(f"Storitev gruce poslusa na vratih {PORT}, vozlisca: {HOSTS}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

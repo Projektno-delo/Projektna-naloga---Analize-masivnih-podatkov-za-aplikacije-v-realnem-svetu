@@ -1,4 +1,5 @@
 # Gruca na enem racunalniku: master in trije delavci, povezani s SSH.
+# Za dva racunalnika nastavi REMOTE_PC (glej compose.pc2.yaml).
 
 x-worker: &worker
   image: hribovc-mpi
@@ -19,6 +20,12 @@ services:
     command: python3 /app/cluster_service.py
     init: true
     restart: unless-stopped
+    # Za SSH tunel do drugega racunalnika.
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun"]
+    environment:
+      REMOTE_PC: ${REMOTE_PC:-}   # npr. 192.168.50.2; prazno = vse na tem racunalniku
+      SLOTS: ${SLOTS:-4}          # procesov na racunalnik v nacinu z dvema
     # Servis nima avtentikacije, zato ga objavimo samo na tem racunalniku.
     ports:
       - "127.0.0.1:8100:8100"
@@ -26,6 +33,7 @@ services:
     volumes:
       - ../osnove-racunalniskega-vida/data/test_images:/data/test_images:ro
       - ../osnove-racunalniskega-vida/data/augmented_mpi:/data/augmented_mpi
+      - ./rezultati:/data/rezultati   # meritve iz compare.py
       - ../osnove-racunalniskega-vida/data/users:/data/users
       - ../osnove-racunalniskega-vida/model_mpi:/data/model_mpi
     depends_on:
