@@ -7,23 +7,30 @@ cd "$PROJECT_ROOT"
 export PATH="/Applications/Docker.app/Contents/Resources/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 HOST_BACKEND=false
+AUTO_PULL=true
 for arg in "$@"; do
   case "$arg" in
     --host-backend)
       HOST_BACKEND=true
       ;;
+    --no-pull)
+      AUTO_PULL=false
+      ;;
     -h|--help)
       cat <<'USAGE'
-Usage: ./start-docker-mac.sh [--host-backend]
+Usage: ./start-docker-mac.sh [--host-backend] [--no-pull]
 
-  (default)        Builds and starts all 5 Hribovc Docker containers
-                   (mongodb, mosquitto, orv-api, backend, frontend).
-                   After running once, you can start/stop the "hribovc"
-                   stack directly from Docker Desktop.
+  (default)        Safely pulls latest Git changes (if working tree is clean),
+                   opens Docker Desktop if needed, rebuilds any changed images,
+                   and starts all Hribovc Docker containers (including the MPI
+                   cluster: master, worker1..3).
 
   --host-backend   Mirrors Windows start-system.ps1: runs mongodb, mosquitto,
-                   orv-api, and frontend in Docker without the backend container,
-                   so you can run ./start-backend-mac.sh on macOS for webcam login.
+                   orv-api, master/workers, and frontend in Docker without the
+                   backend container, so you can run ./start-backend-mac.sh on
+                   macOS for webcam login.
+
+  --no-pull        Skip automatic `git pull --ff-only` before building.
 USAGE
       exit 0
       ;;
@@ -33,6 +40,19 @@ USAGE
       ;;
   esac
 done
+
+if [[ "$AUTO_PULL" == "true" ]] && command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  if [[ -z "$(git status --porcelain)" ]]; then
+    echo "Checking Git for fresh updates (git pull --ff-only)..."
+    if ! git pull --ff-only; then
+      echo "[WARN] Could not fast-forward from Git (offline or diverged branch); continuing with local code."
+    fi
+    echo ""
+  else
+    echo "Skipping git pull (uncommitted local changes present)."
+    echo ""
+  fi
+fi
 
 get_lan_ip() {
   local iface ip
@@ -92,7 +112,11 @@ if [[ -d "${HRIBOVC_RUN_DIR:-/tmp/hribovc-mac}/pids" ]] && [[ -x "$PROJECT_ROOT/
   echo ""
 fi
 
-# Ensure ORV data/users directory exists before mounting into containers
+# Ensure mounted ORV/MPI directories exist before starting containers
+mkdir -p \
+  "$PROJECT_ROOT/osnove-racunalniskega-vida/data/augmented_mpi" \
+  "$PROJECT_ROOT/osnove-racunalniskega-vida/model_mpi"
+
 if [[ ! -d "$PROJECT_ROOT/osnove-racunalniskega-vida/data/users" ]]; then
   mkdir -p "$PROJECT_ROOT/osnove-racunalniskega-vida/data/users"
   if [[ -x "$PROJECT_ROOT/osnove-racunalniskega-vida/.venv/bin/python" ]]; then
@@ -105,12 +129,16 @@ if [[ ! -d "$PROJECT_ROOT/osnove-racunalniskega-vida/data/users" ]]; then
 fi
 
 LAN_IP="$(get_lan_ip)"
+HAS_MPI_CLUSTER=false
+if docker compose config --services 2>/dev/null | grep -qx "master"; then
+  HAS_MPI_CLUSTER=true
+fi
 
 if [[ "$HOST_BACKEND" == "true" ]]; then
   echo "Starting Hribovc Docker services without the backend container (for Mac webcam login)..."
   docker compose stop backend >/dev/null 2>&1 || true
   SERVICES=(mongodb mosquitto orv-api)
-  if docker compose config --services 2>/dev/null | grep -qx "master"; then
+  if [[ "$HAS_MPI_CLUSTER" == "true" ]]; then
     SERVICES+=(master)
   fi
   docker compose up --build -d "${SERVICES[@]}"
@@ -129,6 +157,9 @@ echo "Frontend (LAN): http://${LAN_IP}:5173"
 echo "Backend:        http://localhost:3000"
 echo "Backend (LAN):  http://${LAN_IP}:3000"
 echo "ORV API:        http://localhost:8000/health"
+if [[ "$HAS_MPI_CLUSTER" == "true" ]]; then
+  echo "MPI Cluster:    http://localhost:8100/report"
+fi
 echo "MQTT TCP:       mqtt://localhost:1883 (LAN: mqtt://${LAN_IP}:1883)"
 echo "MQTT WS:        ws://localhost:9001 (LAN: ws://${LAN_IP}:9001)"
 echo "MongoDB:        mongodb://localhost:27017"
