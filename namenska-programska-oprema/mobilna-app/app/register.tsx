@@ -9,6 +9,7 @@ import {
   Alert,
   ActivityIndicator,
   ScrollView,
+  Modal,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useRouter } from 'expo-router'
@@ -16,6 +17,7 @@ import { useState, useRef } from 'react'
 import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { CONFIG } from './config'
+import FaceSetup from '../components/FaceSetup'
 
 
 export default function Register() {
@@ -27,6 +29,7 @@ export default function Register() {
   const [visina, setVisina] = useState('')
   const [teza, setTeza] = useState('')
   const [loading, setLoading] = useState(false)
+  const [registered, setRegistered] = useState(false)
   const bottomSheetRef = useRef<BottomSheet>(null)
 
   const handleRegister = async () => {
@@ -110,9 +113,7 @@ export default function Register() {
       })
       const data = await response.json()
       if (response.ok) {
-        Alert.alert('Uspešno!', 'Registracija uspešna. Sedaj se lahko prijavite.', [
-          { text: 'OK', onPress: () => router.replace('/login' as any) },
-        ])
+        setRegistered(true)
       } else {
         Alert.alert('Napaka', data.error || 'Napaka pri registraciji.')
       }
@@ -126,6 +127,18 @@ export default function Register() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <StatusBar barStyle="light-content" />
+      <Modal visible={registered} animationType="slide" onRequestClose={() => router.replace('/login' as any)}>
+        {registered && (
+          <FaceSetup
+            email={email}
+            password={password}
+            onFinish={() => {
+              setRegistered(false)
+              router.replace('/login' as any)
+            }}
+          />
+        )}
+      </Modal>
       <ImageBackground
         source={require('../assets/images/hero_mobile_crop.png')}
         style={styles.bg}

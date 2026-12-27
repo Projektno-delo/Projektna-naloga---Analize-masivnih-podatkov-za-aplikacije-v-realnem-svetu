@@ -388,7 +388,9 @@ function Orv2faMqttListener() {
           <View style={styles.header}>
             <Text style={styles.logo}>HRIBOVC <Text style={styles.orange}>2FA</Text></Text>
             <Text style={styles.sub}>
-              {challenge?.expectedUser || "Uporabnik"} caka na potrditev.
+              {/^u[0-9a-f]{24}$/.test(challenge?.expectedUser || "")
+                ? "Tvoj racun"
+                : challenge?.expectedUser || "Uporabnik"} caka na potrditev.
             </Text>
           </View>
 

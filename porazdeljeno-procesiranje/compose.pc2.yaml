@@ -1,0 +1,21 @@
+# DRUGI racunalnik: samo delavec. Potrebuje Docker Desktop, to datoteko in sliko s prvega:
+#   docker load -i hribovc-mpi.tar
+#   docker compose -f compose.pc2.yaml up -d
+#   docker compose -f compose.pc2.yaml logs -f      (kaj ta racunalnik racuna)
+# Po koncu: docker compose -f compose.pc2.yaml down
+# V sliki je zasebni SSH kljuc, zato datoteke .tar ne deli in ne objavljaj.
+name: hribovc-pc2
+
+services:
+  worker:
+    image: hribovc-mpi
+    pull_policy: never
+    hostname: pc2
+    # LogLevel=ERROR: v dnevniku ostanejo samo vrstice o delu, brez sporocil o prijavah.
+    command: sh -c 'echo "PC 2 pripravljen, cakam na delo." >&2; exec /usr/sbin/sshd -D -e -o LogLevel=ERROR'
+    init: true
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun"]
+    ports:
+      # Samo na naslovu kabla, da SSH ni dosegljiv iz drugih omrezij.
+      - "${PC2_IP:-192.168.50.2}:2222:22"

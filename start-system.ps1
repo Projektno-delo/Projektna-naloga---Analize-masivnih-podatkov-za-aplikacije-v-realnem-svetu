@@ -37,7 +37,7 @@ $ErrorActionPreference = "Continue"
 docker compose stop backend 2>$null | Out-Null
 $ErrorActionPreference = $previousErrorActionPreference
 
-docker compose up --build -d mongodb mosquitto orv-api
+docker compose up --build -d mongodb mosquitto orv-api master
 
 $composeExitCode = $LASTEXITCODE
 
@@ -50,7 +50,7 @@ if ($composeExitCode -ne 0) {
     Write-Host ""
     Write-Host "Docker Compose start failed. Check whether one of these ports is already in use:"
 
-    $ports = @(5173, 8000, 1883, 9001, 27017)
+    $ports = @(5173, 8000, 8100, 1883, 9001, 27017)
 
     foreach ($port in $ports) {
         $listeners = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
@@ -83,6 +83,7 @@ Write-Host "Hribovc Docker services are starting."
 Write-Host "Frontend:  http://localhost:5173"
 Write-Host "Frontend LAN for phone: http://${lanIp}:5173"
 Write-Host "ORV API:   http://localhost:8000/health"
+Write-Host "Cluster:   http://localhost:8100/report"
 Write-Host "MQTT TCP:  mqtt://localhost:1883"
 Write-Host "MQTT WS:   ws://localhost:9001"
 Write-Host "MQTT WS LAN for phone: ws://${lanIp}:9001"

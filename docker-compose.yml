@@ -1,5 +1,8 @@
 name: hribovc
 
+include:
+  - porazdeljeno-procesiranje/compose.yaml
+
 services:
   mongodb:
     image: mongo:7
@@ -45,6 +48,7 @@ services:
       MONGODB_DB: hribovc
       MQTT_BROKER_URL: mqtt://mosquitto:1883
       ORV_API_URL: http://orv-api:8000
+      CLUSTER_URL: http://master:8100
       ORV_PC_FACE_LOGIN_ENABLED: "false"
     volumes:
       - ./osnove-racunalniskega-vida/data/users:/osnove-racunalniskega-vida/data/users:ro

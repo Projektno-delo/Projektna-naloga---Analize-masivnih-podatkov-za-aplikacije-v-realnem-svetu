@@ -1,6 +1,9 @@
 __pycache__/
 data/users/
 data/login-attempts.jsonl
+data/augmented/
+data/test_images/andraz/
+data/augmented_mpi/
 
 # Python virtual environments
 .venv/
@@ -11,3 +14,7 @@ data/login-attempts.jsonl
 # Python test cache
 .pytest_cache/
 **/.pytest_cache/
+
+data/augmented_mpi/
+
+model_mpi/

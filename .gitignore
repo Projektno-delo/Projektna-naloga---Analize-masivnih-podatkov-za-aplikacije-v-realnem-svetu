@@ -5,3 +5,5 @@ dist/
 actions-runner/
 **/actions-runner/
 tools/create_website_presentation.py
+
+.vs/

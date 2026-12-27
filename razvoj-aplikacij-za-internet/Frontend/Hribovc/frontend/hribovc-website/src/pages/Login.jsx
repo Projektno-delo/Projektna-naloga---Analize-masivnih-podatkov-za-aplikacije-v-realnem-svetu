@@ -3,7 +3,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import './Auth.css'
 import heroImg from '../assets/hero.jpg'
 
-const preferredFaceProfiles = ['ziga', 'anze', 'anja']
+const preferredFaceProfiles = ['ziga', 'anze', 'anja', 'andraz']
 const defaultCameraMode = import.meta.env.VITE_ORV_DEFAULT_CAMERA_MODE === 'phone' ? 'phone' : 'pc'
 const getApiBaseUrl = () => {
   const configuredUrl = import.meta.env.VITE_API_BASE_URL
@@ -24,7 +24,7 @@ function Login() {
   const [pendingUser, setPendingUser] = useState(null)
   const [cameraMode, setCameraMode] = useState(defaultCameraMode)
   const [faceProfiles, setFaceProfiles] = useState([])
-  const [faceProfile, setFaceProfile] = useState('')
+  const [faceProfile, setFaceProfile] = useState('jaz')
   const [loginPending, setLoginPending] = useState(false)
   const navigate = useNavigate()
 
@@ -40,8 +40,9 @@ function Login() {
           return
         }
 
+        // Profili racunov (u<id>) niso na seznamu, do svojega pride vsak prek "Jaz".
         const sortedProfiles = Array.isArray(data.profiles)
-          ? [...data.profiles].sort((a, b) => {
+          ? data.profiles.filter(profile => !/^u[0-9a-f]{24}$/.test(profile)).sort((a, b) => {
               const aIndex = preferredFaceProfiles.indexOf(a)
               const bIndex = preferredFaceProfiles.indexOf(b)
 
@@ -55,18 +56,13 @@ function Login() {
         const demoProfiles = sortedProfiles.filter(profile => preferredFaceProfiles.includes(profile))
         const profiles = demoProfiles.length > 0 ? demoProfiles : sortedProfiles
         setFaceProfiles(profiles)
-
-        if (!faceProfile && profiles.length > 0) {
-          const preferred = profiles.find(profile => profile === 'ziga') || profiles[0]
-          setFaceProfile(preferred)
-        }
       })
       .catch(() => {})
 
     return () => {
       cancelled = true
     }
-  }, [faceProfile])
+  }, [])
 
   const completeLogin = (user, message) => {
     localStorage.setItem('user', JSON.stringify(user))
@@ -139,8 +135,7 @@ function Login() {
         return
       }
 
-      const emailUsername = data.user.email.split('@')[0].toLowerCase()
-      const selectedProfile = faceProfile || emailUsername
+      const selectedProfile = faceProfile
       setFaceStatus(
         cameraMode === 'phone'
           ? 'ORV 2FA: zahteva se posilja na telefon.'
@@ -238,13 +233,10 @@ function Login() {
             <div className="auth-field">
               <label>ORV profil za obraz</label>
               <select value={faceProfile} onChange={e => setFaceProfile(e.target.value)}>
-                {faceProfiles.length === 0 ? (
-                  <option value="">Ni profilov v data/users</option>
-                ) : (
-                  faceProfiles.map(profile => (
-                    <option key={profile} value={profile}>{profile}</option>
-                  ))
-                )}
+                <option value="jaz">Jaz (moj račun)</option>
+                {faceProfiles.map(profile => (
+                  <option key={profile} value={profile}>{profile}</option>
+                ))}
               </select>
             </div>
             {faceStatus && <p className="auth-face-status">{faceStatus}</p>}
