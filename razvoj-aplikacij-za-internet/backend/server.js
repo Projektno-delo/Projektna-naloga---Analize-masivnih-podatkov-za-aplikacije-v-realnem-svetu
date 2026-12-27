@@ -19,6 +19,10 @@ const ORV_FACE_TIMEOUT_MS = readPositiveInteger(
 const ORV_PC_FACE_LOGIN_ENABLED = process.env.ORV_PC_FACE_LOGIN_ENABLED !== 'false';
 const ORV_2FA_TTL_MS = readPositiveInteger(process.env.ORV_2FA_TTL_MS, 90000);
 const orv2faChallenges = new Map();
+// Storitev na gruci (porazdeljeno-procesiranje/cluster_service.py).
+const CLUSTER_URL = (process.env.CLUSTER_URL || 'http://127.0.0.1:8100').replace(/\/+$/, '');
+const FACE_ENROLL_MAX_BYTES = 40 * 1024 * 1024;
+const enrollJobProfiles = new Map();
 let latestOrv2faChallengeId = null;
 const SENSOR_DEVICE_ACTIVE_TIMEOUT_MS = readPositiveInteger(
   process.env.SENSOR_DEVICE_ACTIVE_TIMEOUT_MS,
@@ -187,16 +191,29 @@ function normalizeHealthProfile(data = {}) {
   };
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = Infinity) {
   return new Promise((resolve, reject) => {
-    let body = '';
+    const chunks = [];
+    let size = 0;
 
     req.on('data', chunk => {
-      body += chunk.toString();
+      size += chunk.length;
+
+      if (size <= maxBytes) {
+        chunks.push(chunk);
+      }
     });
 
     req.on('end', () => {
+      if (size > maxBytes) {
+        const error = new Error('Zahteva je prevelika.');
+        error.statusCode = 413;
+        reject(error);
+        return;
+      }
+
       try {
+        const body = Buffer.concat(chunks).toString('utf8');
         resolve(body ? JSON.parse(body) : {});
       } catch (error) {
         reject(error);
@@ -475,6 +492,32 @@ function faceProfilePath(username) {
     'users',
     `${username}.npz`
   );
+}
+
+// Vsak racun ima svoj ORV profil, poimenovan po ID-ju uporabnika.
+function accountFaceProfile(user) {
+  return `u${user._id}`;
+}
+
+// V izpisih programov ID-jev racunov ne kazemo. Dopolnitev ohrani poravnavo tabel.
+function maskAccounts(value, ownProfile = null) {
+  if (typeof value === 'string') {
+    return value.replace(/u[0-9a-f]{24}/g, profile => (
+      (profile === ownProfile ? 'jaz' : `racun-${profile.slice(-4)}`).padStart(profile.length)
+    ));
+  }
+
+  if (Array.isArray(value)) {
+    return value.map(item => maskAccounts(item, ownProfile));
+  }
+
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [maskAccounts(key, ownProfile), maskAccounts(item, ownProfile)])
+    );
+  }
+
+  return value;
 }
 
 function faceProfilesDir() {
@@ -885,6 +928,23 @@ const server = http.createServer(async (req, res) => {
 
   const requestUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
 
+  const sendJson = (status, body) => {
+    res.writeHead(status, {
+      'Content-Type': 'application/json',
+      ...corsHeaders,
+    });
+    res.end(JSON.stringify(body));
+  };
+
+  const sendClusterError = error => {
+    console.error('Cluster error:', error.response?.data || error.message || error);
+    sendJson(error.statusCode || error.response?.status || 503, {
+      error: error.statusCode
+        ? error.message
+        : error.response?.data?.error || 'Gruca ni dosegljiva. Zazeni storitev master (docker compose up -d master).',
+    });
+  };
+
   if (req.method === 'GET' && req.url === '/scrape') {
     try {
       const weather = await scrapeAndStoreWeather();
@@ -1221,6 +1281,68 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Vzpostavitev 2FA: fotografije gredo na gruco (augmentacija, profil, ucenje).
+  if (req.method === 'POST' && requestUrl.pathname === '/face-enroll') {
+    try {
+      const data = await readJsonBody(req, FACE_ENROLL_MAX_BYTES);
+      const users = await getCollection('users');
+      const user = await users.findOne({ email: data.email });
+      const passwordMatches = user && await bcrypt.compare(String(data.password || ''), user.passwordHash);
+
+      if (!passwordMatches) {
+        sendJson(401, { error: 'Napacen email ali geslo.' });
+        return;
+      }
+
+      const images = Array.isArray(data.images) ? data.images : [];
+
+      if (images.length < 5 || images.length > 20) {
+        sendJson(400, { error: 'Potrebnih je od 5 do 20 fotografij.' });
+        return;
+      }
+
+      const profile = accountFaceProfile(user);
+      const response = await axios.post(`${CLUSTER_URL}/jobs`, {
+        type: 'enroll',
+        profile,
+        images: images.map(image => String(image).split(',').pop()),
+      }, { timeout: 60000, maxBodyLength: Infinity });
+
+      enrollJobProfiles.set(response.data.id, profile);
+      sendJson(202, { jobId: response.data.id });
+    } catch (error) {
+      sendClusterError(error);
+    }
+    return;
+  }
+
+  if (req.method === 'POST' && requestUrl.pathname === '/processing/train') {
+    try {
+      const response = await axios.post(`${CLUSTER_URL}/jobs`, { type: 'train' }, { timeout: 10000 });
+      sendJson(202, { jobId: response.data.id });
+    } catch (error) {
+      sendClusterError(error);
+    }
+    return;
+  }
+
+  if (req.method === 'GET' && requestUrl.pathname.startsWith('/processing/')) {
+    const jobId = requestUrl.pathname.match(/^\/processing\/jobs\/([0-9a-f]{32})$/)?.[1];
+
+    if (!jobId && requestUrl.pathname !== '/processing/report') {
+      sendJson(404, { error: 'Ne obstaja.' });
+      return;
+    }
+
+    try {
+      const response = await axios.get(`${CLUSTER_URL}${jobId ? `/jobs/${jobId}` : '/report'}`, { timeout: 10000 });
+      sendJson(200, maskAccounts(response.data, enrollJobProfiles.get(jobId)));
+    } catch (error) {
+      sendClusterError(error);
+    }
+    return;
+  }
+
   if (req.method === 'GET' && requestUrl.pathname === '/orv-face-profiles') {
     res.writeHead(200, {
       'Content-Type': 'application/json',
@@ -1236,7 +1358,27 @@ const server = http.createServer(async (req, res) => {
     try {
       const data = await readJsonBody(req);
       const cameraMode = data.cameraMode === 'phone' ? 'phone' : 'pc';
-      const { username, tried } = getFaceUsernameFromRequest(data);
+      let faceRequest = data;
+
+      // "jaz" = profil prijavljenega racuna.
+      if (data.username === 'jaz') {
+        const users = await getCollection('users');
+        const user = await users.findOne({ email: data.email });
+        const profile = user ? accountFaceProfile(user) : null;
+
+        if (!profile || !fs.existsSync(faceProfilePath(profile))) {
+          sendJson(400, {
+            success: false,
+            verified: false,
+            error: 'Ta racun se nima vzpostavljenega 2FA. Vzpostavi ga ob registraciji.',
+          });
+          return;
+        }
+
+        faceRequest = { ...data, username: profile, usernames: [profile] };
+      }
+
+      const { username, tried } = getFaceUsernameFromRequest(faceRequest);
 
       if (!username) {
         res.writeHead(400, {

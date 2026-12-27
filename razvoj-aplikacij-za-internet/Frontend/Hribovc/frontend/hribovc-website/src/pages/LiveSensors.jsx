@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { LuActivity, LuMapPin, LuRadio, LuSatellite, LuWifiOff } from 'react-icons/lu'
 import { MQTT_CONFIG } from '../mqttConfig'
 import { createWebMqttClient } from '../mqttClient'
+import TrainingPanel from '../components/TrainingPanel'
 import './LiveSensors.css'
 
 const formatNumber = value => (
@@ -345,6 +346,8 @@ function LiveSensors() {
           </div>
         )}
       </section>
+
+      <TrainingPanel />
 
       <section className="sensor-history-section">
         <div className="history-header">

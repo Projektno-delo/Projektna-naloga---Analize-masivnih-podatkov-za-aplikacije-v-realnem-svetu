@@ -16,13 +16,17 @@ services:
       context: ..
       dockerfile: porazdeljeno-procesiranje/Dockerfile
     hostname: master
-    command: sleep infinity
+    command: python3 /app/cluster_service.py
     init: true
+    restart: unless-stopped
+    # Servis nima avtentikacije, zato ga objavimo samo na tem racunalniku.
+    ports:
+      - "127.0.0.1:8100:8100"
     # Samo master ima slike; delavci jih dobijo prek MPI.
     volumes:
       - ../osnove-racunalniskega-vida/data/test_images:/data/test_images:ro
       - ../osnove-racunalniskega-vida/data/augmented_mpi:/data/augmented_mpi
-      - ../osnove-racunalniskega-vida/data/users:/data/users:ro
+      - ../osnove-racunalniskega-vida/data/users:/data/users
       - ../osnove-racunalniskega-vida/model_mpi:/data/model_mpi
     depends_on:
       worker1: { condition: service_healthy }

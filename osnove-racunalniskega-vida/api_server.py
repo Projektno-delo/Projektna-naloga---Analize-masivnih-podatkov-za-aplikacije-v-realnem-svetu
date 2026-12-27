@@ -51,6 +51,8 @@ app.add_middleware(
 
 _model_cache: Any = None
 _profiles_cache: Any = None
+_profiles_signature: Any = None
+USERS_DIR = BASE_DIR / "data" / "users"
 
 
 def validate_threshold(threshold: float) -> float:
@@ -83,11 +85,15 @@ def users_match(predicted_user: str | None, expected_user: str | None) -> bool:
 
 
 def get_user_profiles():
-    global _profiles_cache
+    global _profiles_cache, _profiles_signature
 
-    if _profiles_cache is None:
+    # Profili nastajajo tudi med delovanjem (registracija), zato jih ob spremembi preberemo znova.
+    signature = tuple((path.name, path.stat().st_mtime_ns) for path in sorted(USERS_DIR.glob("*.npz")))
+
+    if _profiles_cache is None or signature != _profiles_signature:
         try:
-            _profiles_cache = load_user_profiles()
+            _profiles_cache = load_user_profiles(USERS_DIR)
+            _profiles_signature = signature
         except Exception as error:
             raise HTTPException(
                 status_code=503,

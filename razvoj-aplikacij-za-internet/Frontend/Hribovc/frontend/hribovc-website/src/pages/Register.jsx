@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
+import FaceSetup from '../components/FaceSetup'
+import { apiUrl } from '../utils/api'
 import './Auth.css'
 import heroImg from '../assets/hero.jpg'
 
@@ -10,13 +12,14 @@ function Register() {
   const [starost, setStarost] = useState('')
   const [visina, setVisina] = useState('')
   const [teza, setTeza] = useState('')
+  const [registered, setRegistered] = useState(false)
   const navigate = useNavigate()
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     
     try {
-      const response = await fetch('http://localhost:3000/register', {
+      const response = await fetch(apiUrl('/register'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -34,8 +37,7 @@ function Register() {
       const data = await response.json()
 
       if (response.ok) {
-        alert('Registracija uspešna! Sedaj se lahko prijavite.')
-        navigate('/login')
+        setRegistered(true)
       } else {
         alert(data.error || 'Napaka pri registraciji')
       }
@@ -65,6 +67,18 @@ function Register() {
       </div>
 
       <div className="auth-right">
+        {registered ? (
+        <div className="auth-box">
+          <h1>Račun ustvarjen</h1>
+          <p className="auth-sub">Vzpostavite še prijavo z obrazom (2FA).</p>
+          <FaceSetup email={email} password={password} />
+          <p className="auth-switch">
+            <button type="button" className="auth-btn auth-btn-secondary" onClick={() => navigate('/login')}>
+              Nadaljuj na prijavo
+            </button>
+          </p>
+        </div>
+        ) : (
         <div className="auth-box">
           <h1>Ustvarite račun</h1>
           <p className="auth-sub">Začnite z varnim načrtovanjem vzponov</p>
@@ -142,6 +156,7 @@ function Register() {
             Že imate račun? <Link to="/login">Prijava</Link>
           </p>
         </div>
+        )}
       </div>
     </div>
   )
