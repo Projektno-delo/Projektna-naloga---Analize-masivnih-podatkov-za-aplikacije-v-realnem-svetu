@@ -15,13 +15,9 @@ env:
 jobs:
   test:
     name: Test website
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: ubuntu-latest
 
     steps:
-      - name: Omogoci dolge poti v Gitu
-        shell: powershell
-        run: git config --global core.longpaths true
-
       - name: Prenesi kodo
         uses: actions/checkout@v4
 
@@ -33,40 +29,19 @@ jobs:
           cache-dependency-path: ${{ env.APP_DIR }}/package-lock.json
 
       - name: Namesti, testiraj in zgradi
-        shell: powershell
+        working-directory: ${{ env.APP_DIR }}
         run: |
-          $mapped = $false
-
-          if (-not (Test-Path "W:\")) {
-            subst W: "$env:GITHUB_WORKSPACE"
-            $mapped = $true
-            $app = "W:\$env:APP_DIR"
-          } else {
-            $app = Join-Path $env:GITHUB_WORKSPACE $env:APP_DIR
-          }
-
-          try {
-            Set-Location $app
-            npm ci
-            npm test
-            npm run build
-          } finally {
-            if ($mapped) {
-              subst W: /D
-            }
-          }
+          npm ci
+          npm test
+          npm run build
 
   dockerhub:
     name: Build and push Docker image
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: ubuntu-latest
     needs: test
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
 
     steps:
-      - name: Omogoci dolge poti v Gitu
-        shell: powershell
-        run: git config --global core.longpaths true
-
       - name: Prenesi kodo
         uses: actions/checkout@v4
 
@@ -77,45 +52,19 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Preveri Docker engine
-        shell: powershell
-        run: |
-          $dockerDesktop = Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"
-
-          if (Test-Path $dockerDesktop) {
-            Start-Process $dockerDesktop
-          }
-
-          $timeout = (Get-Date).AddMinutes(3)
-
-          do {
-            docker info *> $null
-
-            if ($LASTEXITCODE -eq 0) {
-              Write-Host "Docker engine je pripravljen."
-              exit 0
-            }
-
-            Start-Sleep -Seconds 5
-          } while ((Get-Date) -lt $timeout)
-
-          throw "Docker engine ni zagnan. Na self-hosted runnerju zazeni Docker Desktop ali runner zazeni v uporabniski seji."
+        run: docker info >/dev/null
 
       - name: Zgradi Docker sliko
-        shell: powershell
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
-          $app = Join-Path $env:GITHUB_WORKSPACE $env:APP_DIR
-          $image = "$env:DOCKERHUB_USERNAME/hribovc-website".ToLowerInvariant()
-
-          docker build -t "${image}:latest" -t "${image}:$env:GITHUB_SHA" $app
+          image="$(echo "${DOCKERHUB_USERNAME}/hribovc-website" | tr '[:upper:]' '[:lower:]')"
+          docker build -t "${image}:latest" -t "${image}:${GITHUB_SHA}" "$APP_DIR"
 
       - name: Objavi Docker sliko
-        shell: powershell
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
-          $image = "$env:DOCKERHUB_USERNAME/hribovc-website".ToLowerInvariant()
-
+          image="$(echo "${DOCKERHUB_USERNAME}/hribovc-website" | tr '[:upper:]' '[:lower:]')"
           docker push "${image}:latest"
-          docker push "${image}:$env:GITHUB_SHA"
+          docker push "${image}:${GITHUB_SHA}"
