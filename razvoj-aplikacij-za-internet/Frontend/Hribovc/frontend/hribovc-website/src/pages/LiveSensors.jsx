@@ -3,6 +3,8 @@ import { LuActivity, LuMapPin, LuRadio, LuSatellite, LuWifiOff } from 'react-ico
 import { MQTT_CONFIG } from '../mqttConfig'
 import { createWebMqttClient } from '../mqttClient'
 import TrainingPanel from '../components/TrainingPanel'
+import SensorAnalysisPanel from '../components/SensorAnalysisPanel'
+import TrailScrapePanel from '../components/TrailScrapePanel'
 import './LiveSensors.css'
 
 const formatNumber = value => (
@@ -348,6 +350,8 @@ function LiveSensors() {
       </section>
 
       <TrainingPanel />
+      <SensorAnalysisPanel />
+      <TrailScrapePanel />
 
       <section className="sensor-history-section">
         <div className="history-header">

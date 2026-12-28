@@ -74,3 +74,30 @@
 .processing-panel h2 {
   margin: 0 0 0.25rem;
 }
+
+.processing-table-wrap {
+  overflow-x: auto;
+}
+
+.processing-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.processing-table th,
+.processing-table td {
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid #222;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.processing-table th {
+  color: #888;
+  font-weight: 600;
+}
+
+.processing-table td {
+  color: #ddd;
+}

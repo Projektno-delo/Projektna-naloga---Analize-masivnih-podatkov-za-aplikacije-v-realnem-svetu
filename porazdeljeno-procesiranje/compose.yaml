@@ -26,6 +26,13 @@ services:
     environment:
       REMOTE_PC: ${REMOTE_PC:-}   # npr. 192.168.50.2; prazno = vse na tem racunalniku
       SLOTS: ${SLOTS:-4}          # procesov na racunalnik v nacinu z dvema
+      # Zajem poti in analiza senzorjev: rank 0 bere in pise v MongoDB (storitev mongodb v korenskem compose).
+      MONGODB_URI: mongodb://mongodb:27017
+      MONGODB_DB: hribovc
+      TRAILS_MOUNTAINS_PER_REGION: ${TRAILS_MOUNTAINS_PER_REGION:-10}
+      TRAILS_PER_MOUNTAIN: ${TRAILS_PER_MOUNTAIN:-10}
+      SENSOR_BATCH_ROWS: ${SENSOR_BATCH_ROWS:-50000}   # meritev v paketu
+      EXPORT_READERS: ${EXPORT_READERS:-4}             # procesov, ki hkrati berejo iz baze
     # Servis nima avtentikacije, zato ga objavimo samo na tem racunalniku.
     ports:
       - "127.0.0.1:8100:8100"

@@ -41,7 +41,7 @@ const {
 } = require('./services/trailService');
 
 const { analyzeTrail } = require('./services/riskService');
-const { getVisualizationData } = require('./services/visualizationService');
+const { getVisualizationData, getSensorReadingsBatch } = require('./services/visualizationService');
 const {
   startSensorMqttSubscriber,
   publishMqttMessage,
@@ -1044,6 +1044,28 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Branje meritev po paketih: /sensor-readings/batch?after=<_id zadnje meritve>&limit=1000[&deviceId=...]
+  if (req.method === 'GET' && requestUrl.pathname === '/sensor-readings/batch') {
+    try {
+      const sensorReadingsCollection = await getCollection(SENSOR_READINGS_COLLECTION);
+      const after = requestUrl.searchParams.get('after');
+
+      if (after && !ObjectId.isValid(after)) {
+        sendJson(400, { error: 'Neveljaven parameter after.' });
+        return;
+      }
+
+      sendJson(200, await getSensorReadingsBatch(sensorReadingsCollection, {
+        after,
+        limit: requestUrl.searchParams.get('limit'),
+        deviceId: requestUrl.searchParams.get('deviceId'),
+      }));
+    } catch (error) {
+      sendJson(500, { error: error.message || String(error) });
+    }
+    return;
+  }
+
   if (req.method === 'GET' && requestUrl.pathname === '/sensor-readings') {
     try {
       const limit = Math.min(
@@ -1312,6 +1334,32 @@ const server = http.createServer(async (req, res) => {
       sendJson(202, { jobId: response.data.id });
     } catch (error) {
       sendClusterError(error);
+    }
+    return;
+  }
+
+  // Porazdeljeni zajem poti in paketna analiza senzorjev (porazdeljeno-procesiranje/trails_mpi, sensors_mpi).
+  if (req.method === 'POST' && (requestUrl.pathname === '/processing/trails' || requestUrl.pathname === '/processing/sensors')) {
+    try {
+      const type = requestUrl.pathname.endsWith('trails') ? 'trails' : 'sensors';
+      const response = await axios.post(`${CLUSTER_URL}/jobs`, { type }, { timeout: 10000 });
+      sendJson(202, { jobId: response.data.id });
+    } catch (error) {
+      sendClusterError(error);
+    }
+    return;
+  }
+
+  // Zadnje porocilo zajema poti oziroma analize senzorjev (shrani ga gruca v MongoDB).
+  if (req.method === 'GET' && requestUrl.pathname === '/processing/report'
+    && ['trails', 'sensors'].includes(requestUrl.searchParams.get('type'))) {
+    try {
+      const type = requestUrl.searchParams.get('type');
+      const collection = await getCollection(type === 'trails' ? 'trailScrapeRuns' : 'sensorAnalyses');
+      const [report] = await collection.find({}).sort({ createdAt: -1 }).limit(1).toArray();
+      sendJson(200, { report: report || null });
+    } catch (error) {
+      sendJson(500, { error: error.message || String(error) });
     }
     return;
   }
