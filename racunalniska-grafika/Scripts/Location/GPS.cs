@@ -55,6 +55,8 @@ namespace Hribovc.AR.Location
         public GpsStatus Status { get; private set; } = GpsStatus.Idle;
         public string StatusMessage { get; private set; } = "GPS čaka na zagon.";
         public bool HasValidLocation { get; private set; }
+        public bool SimulateInEditor => simulateInEditor;
+        public float PermissionWaitTimeoutSeconds => permissionWaitTimeoutSeconds;
         public float UpdateIntervalSeconds
         {
             get => updateIntervalSeconds;

@@ -13,23 +13,23 @@ namespace Hribovc.AR.Location
     {
         [Header("References")]
         [Tooltip("Optional GPS reference. Falls back to GPS.Instance if left unassigned.")]
-        [SerializeField] private GPS gpsService;
+        [SerializeField] private GPS gpsService = null;
 
         [Tooltip("Optional PrepareData reference for automatically tracking the selected peak.")]
-        [SerializeField] private PrepareData prepareData;
+        [SerializeField] private PrepareData prepareData = null;
 
         [Header("UI Targets (UnityEngine.UI.Text)")]
         // Preserved field name from the starter script for compatibility
         public Text GPSCoordinates;
 
         [Tooltip("Optional text element for GPS status / permission messages.")]
-        [SerializeField] private Text gpsStatusText;
+        [SerializeField] private Text gpsStatusText = null;
 
         [Tooltip("Optional text element for the selected mountain name, elevation, and region.")]
-        [SerializeField] private Text mountainInfoText;
+        [SerializeField] private Text mountainInfoText = null;
 
         [Tooltip("Optional text element for the live air distance to the displayed mountain (m / km).")]
-        [SerializeField] private Text distanceText;
+        [SerializeField] private Text distanceText = null;
 
         [Header("Formatting")]
         [SerializeField, Range(2, 6)] private int coordinateDecimals = 5;
@@ -288,7 +288,7 @@ namespace Hribovc.AR.Location
             }
 
 #if UNITY_2023_1_OR_NEWER
-            return FindFirstObjectByType<GPS>();
+            return FindAnyObjectByType<GPS>();
 #else
             return FindObjectOfType<GPS>();
 #endif
@@ -302,7 +302,7 @@ namespace Hribovc.AR.Location
             }
 
 #if UNITY_2023_1_OR_NEWER
-            return FindFirstObjectByType<PrepareData>();
+            return FindAnyObjectByType<PrepareData>();
 #else
             return FindObjectOfType<PrepareData>();
 #endif

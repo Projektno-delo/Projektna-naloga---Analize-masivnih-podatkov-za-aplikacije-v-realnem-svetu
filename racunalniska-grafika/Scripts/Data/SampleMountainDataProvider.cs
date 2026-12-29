@@ -13,7 +13,7 @@ namespace Hribovc.AR.Location
     {
         [Header("Local Data Source")]
         [Tooltip("Optional TextAsset pointing to Data/sample-mountains.json.")]
-        [SerializeField] private TextAsset sampleJsonAsset;
+        [SerializeField] private TextAsset sampleJsonAsset = null;
 
         [Tooltip("Fallback filename looked up inside StreamingAssets if no TextAsset is assigned.")]
         [SerializeField] private string streamingAssetsFileName = "sample-mountains.json";

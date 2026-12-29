@@ -13,10 +13,10 @@ namespace Hribovc.AR.Location
     {
         [Header("References")]
         [Tooltip("Optional GPS reference. Falls back to GPS.Instance if left unassigned.")]
-        [SerializeField] private GPS gpsService;
+        [SerializeField] private GPS gpsService = null;
 
         [Tooltip("Component implementing IMountainDataProvider (e.g. LoadFromData or SampleMountainDataProvider).")]
-        [SerializeField] private MonoBehaviour dataProviderComponent;
+        [SerializeField] private MonoBehaviour dataProviderComponent = null;
 
         [Header("Behavior")]
         [SerializeField] private bool autoSelectNearest = true;
@@ -344,7 +344,7 @@ namespace Hribovc.AR.Location
             }
 
 #if UNITY_2023_1_OR_NEWER
-            return FindFirstObjectByType<GPS>();
+            return FindAnyObjectByType<GPS>();
 #else
             return FindObjectOfType<GPS>();
 #endif
