@@ -1,0 +1,54 @@
+{
+  "mountains": [
+    {
+      "id": "triglav",
+      "name": "Triglav",
+      "region": "Julijske Alpe",
+      "elevationMeters": 2864,
+      "latitude": 46.3789,
+      "longitude": 13.8367,
+      "description": "Najvišji vrh Slovenije v osrčju Julijskih Alp.",
+      "modelPrefabId": "triglav"
+    },
+    {
+      "id": "pohorje",
+      "name": "Pohorje (Črni vrh)",
+      "region": "Pohorje",
+      "elevationMeters": 1543,
+      "latitude": 46.4878,
+      "longitude": 15.2383,
+      "description": "Najvišji vrh Pohorja z razglednimi gozdnimi potmi.",
+      "modelPrefabId": "pohorje"
+    },
+    {
+      "id": "smarna-gora",
+      "name": "Šmarna gora",
+      "region": "Polhograjsko hribovje",
+      "elevationMeters": 669,
+      "latitude": 46.1292,
+      "longitude": 14.4675,
+      "description": "Priljubljena izletniška točka severno od Ljubljane.",
+      "modelPrefabId": "smarna-gora"
+    },
+    {
+      "id": "grintovec",
+      "name": "Grintovec",
+      "region": "Kamniško-Savinjske Alpe",
+      "elevationMeters": 2558,
+      "latitude": 46.3572,
+      "longitude": 14.5356,
+      "description": "Najvišji vrh Kamniško-Savinjskih Alp.",
+      "modelPrefabId": "grintovec"
+    },
+    {
+      "id": "mangart",
+      "name": "Mangart",
+      "region": "Julijske Alpe",
+      "elevationMeters": 2679,
+      "latitude": 46.4394,
+      "longitude": 13.6544,
+      "description": "Razgleden visokogorski vrh na meji z Italijo.",
+      "modelPrefabId": "mangart"
+    }
+  ]
+}
