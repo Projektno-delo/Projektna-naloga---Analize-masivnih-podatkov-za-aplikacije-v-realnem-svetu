@@ -81,6 +81,18 @@ async function initDb() {
     { deviceTimestamp: -1 }
   );
 
+  await db.collection('mobileSensorReadings').createIndex(
+    { deviceId: 1 }
+  );
+
+  await db.collection('sensorAnalyses').createIndex(
+    { createdAt: -1 }
+  );
+
+  await db.collection('trailScrapeRuns').createIndex(
+    { createdAt: -1 }
+  );
+
   await db.collection('mobileSensorHeartbeats').createIndex(
     { receivedAt: -1 }
   );

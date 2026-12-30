@@ -2,6 +2,8 @@
 
   POST /jobs       {"type": "enroll", "profile": "u...", "images": [base64 JPEG, ...]}
                    {"type": "train"}
+                   {"type": "trails"}    porazdeljeni zajem poti s hribi.net (trails_mpi)
+                   {"type": "sensors"}   paketna analiza mobileSensorReadings (sensors_mpi)
   GET  /jobs/<id>  stanje in izpis opravila
   GET  /report     zadnje porocilo iskanja hiperparametrov
 
@@ -78,7 +80,8 @@ def per_computer(output):
     """Iz vrstic 'rank ...' v izpisu programa sestavi sestevek po racunalnikih."""
     computers = {}
     for host, work, seconds in RANK_LINE.findall(output):
-        entry = computers.setdefault(host, {"processes": 0, "slowest": 0.0, "images": 0, "generated": 0, "tasks": 0})
+        entry = computers.setdefault(host, {"processes": 0, "slowest": 0.0, "images": 0, "generated": 0, "tasks": 0,
+                                            "mountains": 0, "trails": 0, "batches": 0, "readings": 0})
         entry["processes"] += 1
         entry["slowest"] = max(entry["slowest"], float(seconds))
         if match := re.match(r"(\d+) slik -> (\d+) ustvarjenih", work):
@@ -86,13 +89,26 @@ def per_computer(output):
             entry["generated"] += int(match[2])
         elif match := re.match(r"(\d+) nalog", work):
             entry["tasks"] += int(match[1])
+        elif match := re.match(r"(\d+) gora -> (\d+) poti", work):
+            entry["mountains"] += int(match[1])
+            entry["trails"] += int(match[2])
+        elif match := re.match(r"(\d+) paketov -> (\d+) meritev", work):
+            entry["batches"] += int(match[1])
+            entry["readings"] += int(match[2])
     return computers
 
 
 def summary(output, before, after):
     lines = []
     for host, c in per_computer(output).items():
-        work = f"naloge: {c['tasks']}" if c["tasks"] else f"slike: {c['images']} -> {c['generated']} ustvarjenih"
+        if c["tasks"]:
+            work = f"naloge: {c['tasks']}"
+        elif c["mountains"]:
+            work = f"gore: {c['mountains']} -> {c['trails']} poti"
+        elif c["batches"]:
+            work = f"paketi: {c['batches']} -> {c['readings']} meritev"
+        else:
+            work = f"slike: {c['images']} -> {c['generated']} ustvarjenih"
         lines.append(f"[POVZETEK] {host}: procesov: {c['processes']} | {work} | najpocasnejsi proces: {c['slowest']:.1f} s")
     if before and after:
         sent, received = ((end - start) / 1e6 for start, end in zip(before, after))
@@ -253,14 +269,29 @@ def train(job):
     job["report"] = read_report()
 
 
+def trails(job):
+    job["step"] = "zajem_poti"
+    run_mpi(job, "trails_mpi")
+
+
+def sensors(job):
+    job["step"] = "analiza_senzorjev"
+    run_mpi(job, "sensors_mpi")
+
+
 def worker():
     while True:
         job, payload = pending.get()
         job["status"] = "running"
         try:
-            if job["type"] == "enroll":
-                enroll(job, payload["profile"], payload["images"])
-            train(job)
+            if job["type"] == "trails":
+                trails(job)
+            elif job["type"] == "sensors":
+                sensors(job)
+            else:
+                if job["type"] == "enroll":
+                    enroll(job, payload["profile"], payload["images"])
+                train(job)
             job["status"] = "done"
         except Exception as error:  # servis mora preziveti vsako napako opravila
             job["error"] = str(error)
@@ -298,7 +329,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Neveljavno ime profila.")
                 if not 1 <= len(payload["images"]) <= MAX_IMAGES:
                     raise ValueError("Neveljavno stevilo fotografij.")
-            elif kind != "train":
+            elif kind not in ("train", "trails", "sensors"):
                 raise ValueError("Neznana vrsta opravila.")
         except (ValueError, KeyError, TypeError) as error:
             return self.reply(400, {"error": str(error)})

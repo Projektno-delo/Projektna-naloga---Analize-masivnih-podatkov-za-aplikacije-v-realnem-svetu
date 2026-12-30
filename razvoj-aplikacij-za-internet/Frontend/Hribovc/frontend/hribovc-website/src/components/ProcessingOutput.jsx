@@ -5,6 +5,8 @@ const STEPS = {
   augmentacija: 'Porazdeljena augmentacija na gruči...',
   profil: 'Ustvarjanje profila obraza...',
   ucenje: 'Porazdeljeno iskanje parametrov modela...',
+  zajem_poti: 'Porazdeljeno zajemanje poti s hribi.net...',
+  analiza_senzorjev: 'Paketna analiza senzorskih meritev na gruči...',
 }
 
 const percent = (value) => `${(value * 100).toFixed(1)} %`

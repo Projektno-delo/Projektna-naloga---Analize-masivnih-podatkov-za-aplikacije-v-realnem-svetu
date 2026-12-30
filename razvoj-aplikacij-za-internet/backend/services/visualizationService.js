@@ -1,3 +1,4 @@
+const { ObjectId } = require('mongodb');
 const { getCollection } = require('../db');
 
 const SENSOR_READINGS_COLLECTION = 'mobileSensorReadings';
@@ -198,6 +199,33 @@ async function getLatestSensorReadings(sensorReadingsCollection) {
     .toArray();
 }
 
+// Branje meritev po paketih (za paketno analizo in pregled velikih kolicin meritev).
+// Paket se nadaljuje za zadnjim _id prejsnjega paketa, zato je branje enako hitro na zacetku
+// in na koncu kolekcije (za razliko od skip).
+async function getSensorReadingsBatch(sensorReadingsCollection, { after = null, limit = 1000, deviceId = null } = {}) {
+  const batchLimit = Math.min(Math.max(parseInt(limit, 10) || 1000, 1), 10000);
+  const query = {};
+
+  if (after) {
+    query._id = { $gt: new ObjectId(after) };
+  }
+  if (deviceId) {
+    query.deviceId = deviceId;
+  }
+
+  const readings = await sensorReadingsCollection
+    .find(query)
+    .sort({ _id: 1 })
+    .limit(batchLimit)
+    .toArray();
+
+  return {
+    readings,
+    count: readings.length,
+    next: readings.length === batchLimit ? String(readings[readings.length - 1]._id) : null,
+  };
+}
+
 async function getVisualizationData() {
   const usersCollection = await getCollection('users');
   const weatherCollection = await getCollection('weather');
@@ -242,5 +270,6 @@ async function getVisualizationData() {
 }
 
 module.exports = {
-  getVisualizationData
+  getVisualizationData,
+  getSensorReadingsBatch
 };
