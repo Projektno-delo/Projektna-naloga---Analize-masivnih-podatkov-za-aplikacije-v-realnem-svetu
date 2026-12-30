@@ -1,0 +1,35 @@
+{
+  "testData": true,
+  "mountains": [
+    {
+      "id": "test_vrh",
+      "name": "Vrh",
+      "elevationMeters": 1820,
+      "description": "Izmišljena gora z enim izrazitim zasneženim vrhom in strmimi pobočji.",
+      "latitude": 46.1234,
+      "longitude": 14.2345,
+      "region": "Testna regija",
+      "modelPrefabId": "test_vrh"
+    },
+    {
+      "id": "test_dvojcek",
+      "name": "Dvojček",
+      "elevationMeters": 2145,
+      "description": "Izmišljena gora z dvema vrhovoma, ki ju povezuje kratko sedlo.",
+      "latitude": 46.2815,
+      "longitude": 13.8762,
+      "region": "Testna regija",
+      "modelPrefabId": "test_dvojcek"
+    },
+    {
+      "id": "test_greben",
+      "name": "Greben",
+      "elevationMeters": 1360,
+      "description": "Izmišljena gora z dolgim valovitim grebenom in položnimi zelenimi pobočji.",
+      "latitude": 46.0372,
+      "longitude": 15.1328,
+      "region": "Testna regija",
+      "modelPrefabId": "test_greben"
+    }
+  ]
+}
