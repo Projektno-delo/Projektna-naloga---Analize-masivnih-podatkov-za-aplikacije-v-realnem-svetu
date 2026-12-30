@@ -1,0 +1,47 @@
+# Unity – lokalni predpomnilniki in gradnje
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Bb]uild/
+/[Bb]uilds/
+/BuildChecks/
+/[Ee]xported[Oo]bj/
+/MemoryCaptures/
+/Recordings/
+
+# Lokalne nastavitve in datoteke razvojnih okolij
+/.vs/
+/.idea/
+/*.csproj
+/*.sln
+/*.slnx
+/*.user
+/*.suo
+/*.unityproj
+/*.pidb
+/*.opendb
+/*.VC.db
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+.DS_Store
+Thumbs.db
+
+# Namestitvene datoteke in izvozi
+/*.apk
+/*.aab
+/*_BackUpThisFolder_ButDontShipItWithYourGame/
+/*_BurstDebugInformation_DoNotShip/
+
+# Podpisni ključi in zasebne nastavitve
+*.keystore
+*.jks
+*.pfx
+*.p12
+/local.properties
+/keystore.properties
+.env
+.env.*
+!.env.example
